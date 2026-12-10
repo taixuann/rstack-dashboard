@@ -228,9 +228,10 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px} dt{color:v
   <aside class="right" id="right" aria-label="Details"></aside>
 </div>
 <div id="toast" role="status"></div>
+<input id="dirPick" type="file" webkitdirectory multiple style="display:none">
 
 <script>
-const D = __DATA__;
+let D = __DATA__;
 let LIVE = false;
 let toastT; const toast = m => { const t = document.getElementById("toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 3200); };
 const $ = s => document.querySelector(s);
@@ -269,8 +270,13 @@ const tag = (text, color) => `<span class="tag t-${color}">${esc(text)}</span>`;
 const safeDev = id => String(id||"device").replace(/[^a-zA-Z0-9._-]/g,"_").replace(/^\.+/,"") || "device";
 
 /* ---- derived indexes ---- */
-const REC_BY_PATH = new Map(D.records.map(r => [r.path, r]));
-const REC_IDX = new Map(D.records.map((r, i) => [r.path, i]));
+let REC_BY_PATH, REC_IDX, openM;
+function rebuildIndexes(){
+  REC_BY_PATH = new Map(D.records.map(r => [r.path, r]));
+  REC_IDX = new Map(D.records.map((r, i) => [r.path, i]));
+  openM = new Set(store.get("openM", D.dates.map(d => d.date.slice(0,7))));
+}
+rebuildIndexes();
 const devOf = id => D.devices.find(d => d.id === id);
 
 /* ---- router ---- */
@@ -328,7 +334,6 @@ function statusSummary(d){
 }
 
 /* ---- panel 1: explorer ---- */
-const openM = new Set(store.get("openM", D.dates.map(d => d.date.slice(0,7))));
 function renderLeft(){
   const q = query.toLowerCase(), cur = (k,i)=> route.kind===k && route.id===i ? ' aria-current="true"' : '';
   const item = (go_, icon, label, n, d, curAttr) => `<button class="item" style="--d:${d||0}" data-go="${esc(go_)}"${curAttr||""}>${ic(icon)}<span class="lbl">${esc(label)}</span>${n!=null?`<span class="n">${n}</span>`:""}</button>`;
@@ -363,7 +368,7 @@ $("#left").addEventListener("input", e => {
 });
 
 /* ---- panel 2: building blocks ---- */
-const bar = (...parts) => `<div class="phead"><button class="ghost" id="tgL" aria-label="Explorer" aria-controls="left" aria-expanded="${!document.body.classList.contains("no-left")}">${ic("left")}</button><button class="ghost" id="back" aria-label="Go back" title="Back">${ic("back")}</button>${parts.map((p,i)=>{const [label,to]=Array.isArray(p)?p:[p,""], far = i < parts.length-2 ? " far" : ""; return (i?`<span class="sep${i<=parts.length-2?" far":""}" aria-hidden="true">/</span>`:"")+(to?`<button class="crumb${far}" data-go="${esc(to)}" title="${esc(label)}">${esc(label)}</button>`:`<span class="crumb cur" aria-current="page" title="${esc(label)}">${esc(label)}</span>`)}).join("")}<span class="grow"></span>${LIVE?`<button class="btn" id="intakeBtn" title="Ingest new raw files and refresh">${ic("refresh")}Intake &amp; Refresh</button>`:""}<span class="meta mono">${D.records.length} files</span><button class="ghost" id="tgR" aria-label="Details" aria-controls="right" aria-expanded="${!document.body.classList.contains("no-right")}">${ic("right")}</button></div>`;
+const bar = (...parts) => `<div class="phead"><button class="ghost" id="tgL" aria-label="Explorer" aria-controls="left" aria-expanded="${!document.body.classList.contains("no-left")}">${ic("left")}</button><button class="ghost" id="back" aria-label="Go back" title="Back">${ic("back")}</button>${parts.map((p,i)=>{const [label,to]=Array.isArray(p)?p:[p,""], far = i < parts.length-2 ? " far" : ""; return (i?`<span class="sep${i<=parts.length-2?" far":""}" aria-hidden="true">/</span>`:"")+(to?`<button class="crumb${far}" data-go="${esc(to)}" title="${esc(label)}">${esc(label)}</button>`:`<span class="crumb cur" aria-current="page" title="${esc(label)}">${esc(label)}</span>`)}).join("")}<span class="grow"></span><button class="btn" id="openDirBtn" title="Load a local data folder in the browser (no Python needed)">${ic("folder")}Open data folder</button>${LIVE?`<button class="btn" id="intakeBtn" title="Ingest new raw files and refresh">${ic("refresh")}Intake &amp; Refresh</button>`:""}<span class="meta mono">${D.records.length} files</span><button class="ghost" id="tgR" aria-label="Details" aria-controls="right" aria-expanded="${!document.body.classList.contains("no-right")}">${ic("right")}</button></div>`;
 const prop = (icon, label, val) => `<div class="prop"><div class="pl">${ic(icon)}${label}</div><div class="pv">${val}</div></div>`;
 const head = (icon, title, props, small) => `<div class="pageicon">${ic(icon)}</div><h1${small?' class="small"':""}>${esc(title)}</h1><div class="props">${props}</div>`;
 const callout = (icon, body) => `<div class="callout">${ic(icon)}<div>${body}</div></div>`;
@@ -753,6 +758,10 @@ document.addEventListener("mousedown", e => {
     ivClear();
   }
 });
+$("#dirPick").addEventListener("change", async e => {
+  if(e.target.files?.length) await loadLocalFolder(e.target.files);
+  e.target.value = "";
+});
 document.addEventListener("mouseup", e => {
   ivDrag = null;
   if(!ivBox) return;
@@ -771,6 +780,10 @@ document.addEventListener("mouseup", e => {
       G.y0 + (G.T + G.PH - yLo) / G.PH * (G.y1 - G.y0)
     );
   }
+});
+$("#dirPick").addEventListener("change", async e => {
+  if(e.target.files?.length) await loadLocalFolder(e.target.files);
+  e.target.value = "";
 });
 document.addEventListener("wheel", e => {
   const svg = e.target.closest && e.target.closest("svg.ivplot"); if(!svg || !GEO) return;
@@ -845,6 +858,219 @@ document.addEventListener("keydown", e => {
   if(e.key==="/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){ e.preventDefault(); document.body.classList.remove("no-left"); $("#q")?.focus(); }
 });
 
+/* ---- in-browser folder loader & Keithley-2400 parser ---- */
+const LV_EXT = new Set([".txt",".lvm",".tsv",".dat"]);
+const LV_SKIP = n => n.startsWith(".") || n === ".DS_Store" || n === ".intake.log" || /^(backup.*|.*\.tmp|~.*)$/i.test(n);
+const LV_DATE_DIR = /^\d{4}-\d{2}-\d{2}$/;
+const LV_JUNC = /(?:^|[^a-z0-9])r(\d{1,2})[-_]?c(\d{1,2})(?:[^a-z0-9]|$)/i;
+const LV_VLIST = /Voltage list:\s*([0-9eE.+\-;,\s]+)/i;
+const LV_COMP = /Compliance level:\s*([0-9eE.+\-,]+)/i;
+function lvNum(s){
+  s = String(s ?? "").trim();
+  if(!s) return null;
+  if(s.includes(",") && !s.includes(".") && s.split(",").length === 2) s = s.replace(",", ".");
+  const v = Number(s);
+  return Number.isFinite(v) ? v : null;
+}
+function lvFmtV(v){ return Math.abs(v) < 1 && v !== 0 ? Number((v*1e3).toPrecision(3))+" mV" : Number(v.toPrecision(3))+" V"; }
+function lvSweep(vs){
+  if(vs.length < 2) return ["","",""];
+  let step = null;
+  for(let i=0;i<vs.length-1;i++){ const d = Math.abs(Math.round((vs[i+1]-vs[i])*1e6)/1e6); if(d > 1e-9 && (step === null || d < step)) step = d; }
+  const stepStr = step !== null ? lvFmtV(step) : "";
+  const vMin = Math.min(...vs), vMax = Math.max(...vs);
+  const vRange = Math.abs(vMin+vMax) < 1e-6 && vMax > 0 ? `±${Number(vMax.toPrecision(6))} V` : `${Number(vMin.toPrecision(6))} .. ${Number(vMax.toPrecision(6))} V`;
+  const pts = [vs[0]]; let prev = 0;
+  for(let i=0;i<vs.length-1;i++){
+    const d = vs[i+1]-vs[i], cur = d > 1e-9 ? 1 : (d < -1e-9 ? -1 : 0);
+    if(cur){ if(prev && cur !== prev) pts.push(vs[i]); prev = cur; }
+  }
+  pts.push(vs[vs.length-1]);
+  const clean = [];
+  for(const p of pts) if(!clean.length || Math.abs(p-clean[clean.length-1]) > 1e-6) clean.push(p);
+  const sw = clean.length > 8 ? vRange : clean.map(p => Math.abs(p) <= 1e-6 ? "0" : (p>0?"+":"") + p.toFixed(2).replace(/\.?0+$/,"")).join(" → ") + " V";
+  return [sw, stepStr, vRange];
+}
+function lvComment(raw){
+  raw = String(raw || "").trim();
+  const out = { sweep:"", step:"", v_range:"", compliance:"", comment:"", raw_comment:raw };
+  if(!raw) return out;
+  const mv = raw.match(LV_VLIST);
+  if(mv){
+    const vs = []; let ok = true;
+    for(const tok of mv[1].trim().split(";")){
+      const t = tok.trim(); if(!t) continue;
+      const n = lvNum(t); if(n === null){ ok = false; break; }
+      vs.push(n);
+    }
+    if(ok && vs.length >= 2) [out.sweep, out.step, out.v_range] = lvSweep(vs);
+  }
+  const mc = raw.match(LV_COMP);
+  if(mc){ const n = lvNum(mc[1]); if(n !== null) out.compliance = fmtI(n); }
+  out.comment = raw.split("|").map(p => p.trim()).filter(Boolean)
+    .map(p => p.replace(LV_VLIST,"").replace(LV_COMP,"").replace(/^[ \t|]+|[ \t|]+$/g,"")).filter(Boolean).join(" | ");
+  return out;
+}
+function lvParse(text, size, lastModified){
+  const lines = text.replace(/^\uFEFF/,"").split(/\r?\n/);
+  if(lines.length > 300000) lines.length = 300000;
+  if(!lines.length || !lines[0].startsWith("LabVIEW Measurement")) return [null, "not a LabVIEW Measurement file"];
+  let lastHdr = -1;
+  for(let i=0;i<lines.length;i++) if(lines[i].startsWith("***End_of_Header***")) lastHdr = i;
+  if(lastHdr < 0) return [null, "missing ***End_of_Header***"];
+  let hdrDate = "", hdrTime = "";
+  for(let i=0;i<lastHdr;i++){
+    if(!hdrDate){ const m = lines[i].match(/^\s*Date[\t: ]+(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})\b/i); if(m) hdrDate = `${m[1].padStart(4,"0")}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`; }
+    if(!hdrTime){ const m = lines[i].match(/^\s*Time[\t: ]+(\d{1,2}):(\d{2}):(\d{2})(?:\.\d+)?\b/i); if(m) hdrTime = `${m[1].padStart(2,"0")}:${m[2]}:${m[3]}`; }
+    if(hdrDate && hdrTime) break;
+  }
+  const dt = new Date(lastModified || Date.now()), pad2 = n => String(n).padStart(2,"0");
+  if(!hdrDate) hdrDate = `${dt.getFullYear()}-${pad2(dt.getMonth()+1)}-${pad2(dt.getDate())}`;
+  if(!hdrTime) hdrTime = `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}:${pad2(dt.getSeconds())}`;
+  const after = lines.slice(lastHdr+1).filter(ln => ln.trim());
+  if(!after.length) return [null, "empty data section"];
+  let delim = "\t";
+  if(!after[0].includes("\t")){
+    const sc = after[0].split(";").length - 1, cc = after[0].split(",").length - 1;
+    delim = sc >= cc ? ";" : ",";
+    if((delim === ";" ? sc : cc) === 0) return [null, "no delimited columns after header"];
+  }
+  let grid = after.map(ln => ln.split(delim)), width = grid[0].length;
+  grid = grid.map(r => r.length >= width ? r.slice(0, width) : r.concat(Array(width - r.length).fill("")));
+  if(grid.length >= 2 && width >= 2 && grid[0][0].trim() === "X_Value" && grid.slice(1).every(r => !r[0].trim())){
+    grid = grid.map(r => r.slice(1)); width--;
+  }
+  if(grid.length >= 2 && width >= 2 && !grid[0][width-1].trim() && grid.slice(1).every(r => !r[width-1].trim())){
+    grid = grid.map(r => r.slice(0, -1)); width--;
+  }
+  const hasHdr = grid[0].some(c => lvNum(c) === null);
+  let header = hasHdr ? grid[0].map((c,i) => c.trim() || `col${i+1}`) : Array.from({length:width}, (_,i) => `col${i+1}`);
+  const body = hasHdr ? grid.slice(1) : grid;
+  if(!body.length) return [null, "no data rows"];
+  const seen = {};
+  header = header.map(h => { const c = (seen[h] = (seen[h]||0)+1); return c === 1 ? h : `${h} (${c})`; });
+  const colsNum = Array.from({length:width}, (_,i) => body.map(r => lvNum(r[i])));
+  const numeric = colsNum.map(col => col.length > 0 && col.filter(v => v !== null).length >= 0.9 * col.length);
+  const cIdx = header.findIndex(h => h.trim().toLowerCase() === "comment");
+  let rawComment = cIdx >= 0 ? (body.find(r => r[cIdx].trim())?.[cIdx].trim() || "") : "";
+  if(!rawComment){
+    for(let i=0;i<width;i++){
+      if(numeric[i]) continue;
+      const hit = body.find(r => LV_VLIST.test(r[i]) || LV_COMP.test(r[i]))?.[i].trim();
+      if(hit){ rawComment = hit; break; }
+    }
+  }
+  const ci = lvComment(rawComment);
+  const numIdxs = numeric.map((ok,i) => ok ? i : -1).filter(i => i >= 0);
+  const variesCol = i => { const vs = colsNum[i].filter(v => v !== null); return vs.length > 1 && Math.min(...vs) !== Math.max(...vs); };
+  let vIdx = numIdxs.find(i => /voltage|potential|\(v\)|^v$/i.test(header[i]));
+  if(vIdx === undefined) vIdx = numIdxs.find(variesCol) ?? numIdxs[0];
+  let iIdx = numIdxs.find(i => i !== vIdx && /current|\(a\)|^i$/i.test(header[i]));
+  if(iIdx === undefined) iIdx = numIdxs.find(i => i !== vIdx && variesCol(i));
+  if(iIdx === undefined) iIdx = numIdxs.find(i => i !== vIdx);
+  if(!ci.sweep && vIdx !== undefined){
+    const vs = colsNum[vIdx].filter(v => v !== null);
+    [ci.sweep, ci.step, ci.v_range] = lvSweep(vs);
+  }
+  let iMax = 0;
+  if(iIdx !== undefined){
+    let m = 0; for(const v of colsNum[iIdx]) if(v !== null && Math.abs(v) > m) m = Math.abs(v);
+    iMax = m ? Number(m.toPrecision(4)) : 0;
+  }
+  const n = body.length, maxPts = 300, idxs = [];
+  if(n <= maxPts){ for(let i=0;i<n;i++) idxs.push(i); }
+  else { const st = (n-1)/(maxPts-1); for(let i=0;i<maxPts;i++) idxs.push(Math.round(i*st)); }
+  const series = {}, ranges = {};
+  for(let ci0=0;ci0<width;ci0++){
+    if(!numeric[ci0]) continue;
+    series[header[ci0]] = idxs.map(ri => colsNum[ci0][ri] === null ? null : Number(colsNum[ci0][ri].toPrecision(6)));
+    let lo = Infinity, hi = -Infinity;
+    for(const v of colsNum[ci0]) if(v !== null){ if(v < lo) lo = v; if(v > hi) hi = v; }
+    if(lo <= hi) ranges[header[ci0]] = [lo, hi];
+  }
+  const preview = { header, numeric, n_rows:n, size, head:body.slice(0,30), series, range:ranges, iMax, vRange:ci.v_range, sweep:ci.sweep, step:ci.step, compliance:ci.compliance, comment:ci.comment, raw_comment:ci.raw_comment };
+  return [{ date:hdrDate, time:hdrTime, size, i_max:iMax, n_rows:n, v_range:ci.v_range, sweep:ci.sweep, step:ci.step, compliance:ci.compliance, comment:ci.comment, raw_comment:ci.raw_comment, preview }, ""];
+}
+async function loadLocalFolder(fileList){
+  const files = [...fileList]; if(!files.length) return;
+  const rawPaths = files.map(f => (f.webkitRelativePath || f.name).replace(/\\/g, "/"));
+  const rootSeg = rawPaths[0]?.split("/")[0] || "";
+  const stripRoot = rootSeg && rawPaths.every(p => p.startsWith(rootSeg + "/"));
+  const entries = [];
+  for(let i=0;i<files.length;i++){
+    const rel = stripRoot ? rawPaths[i].slice(rootSeg.length + 1) : rawPaths[i];
+    if(!rel) continue;
+    const parts = rel.split("/");
+    if(parts.some(LV_SKIP)) continue;
+    entries.push({ file:files[i], rel, parts, name:parts[parts.length-1] });
+  }
+  entries.sort((a,b) => a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0);
+  const meta = {}, records = [], skipped = [], devMap = {}, dateMap = {};
+  window.__KEITHLEY_PREVIEW ||= {};
+  for(const { file, rel, parts, name } of entries){
+    if(parts[0] === "metadata"){
+      if(parts.length === 2 && name.toLowerCase().endsWith(".json")){
+        try{
+          const doc = JSON.parse(await file.text());
+          if(doc && typeof doc === "object" && doc.junctions && typeof doc.junctions === "object") meta[String(doc.device || name.slice(0,-5))] = doc.junctions;
+        }catch(e){}
+      }
+      continue;
+    }
+    const ext = (name.match(/\.[^.]+$/)?.[0] || "").toLowerCase();
+    if(!LV_EXT.has(ext)){ skipped.push({ name, path:rel, reason:`unsupported extension (${ext || "none"})` }); continue; }
+    const [parsed, reason] = lvParse(await file.text(), file.size, file.lastModified);
+    if(!parsed){ skipped.push({ name, path:rel, reason }); continue; }
+    let folderDate = parsed.date, deviceId = "default";
+    if(parts.length >= 2 && LV_DATE_DIR.test(parts[0])){
+      folderDate = parts[0];
+      deviceId = parts.length >= 3 ? parts.slice(1,-1).join("/") : parts[0];
+    } else if(parts.length >= 2){
+      deviceId = parts.slice(0,-1).join("/");
+    }
+    const stem = name.replace(/\.[^.]+$/,""), parent = parts.length >= 2 ? parts[parts.length-2] : "";
+    const cands = [stem]; if(parent && !LV_DATE_DIR.test(parent)) cands.push(parent);
+    let scope = "unassigned", row = null, col = null;
+    for(const cand of cands){
+      const m = cand.match(LV_JUNC);
+      if(m){ const r = +m[1], c = +m[2]; if(r >= 1 && c >= 1){ scope = "junction"; row = r; col = c; break; } }
+    }
+    const bundleKey = safeDev(folderDate || "misc");
+    const rec = { path:rel, name, device_id:deviceId, scope, row, col, folder_date:folderDate, date:parsed.date, time:parsed.time, bundle_key:bundleKey, v_range:parsed.v_range, sweep:parsed.sweep, step:parsed.step, compliance:parsed.compliance, i_max:parsed.i_max, n_rows:parsed.n_rows, comment:parsed.comment, raw_comment:parsed.raw_comment, size:parsed.size };
+    records.push(rec);
+    window.__KEITHLEY_PREVIEW[rel] = parsed.preview;
+    loaded.add(bundleKey);
+    const dv = (devMap[deviceId] ||= { id:deviceId, name:deviceId, rows:6, cols:6, dates:new Set(), file_count:0, junction_count:0, unassigned_count:0, cells:{}, cell_first_ts:{}, stages:{} });
+    dv.dates.add(folderDate); dv.file_count++;
+    const sk = folderDate + "\0" + scope; dv.stages[sk] = (dv.stages[sk]||0) + 1;
+    const ts = `${rec.date} ${rec.time}`;
+    if(scope === "junction" && row != null && col != null){
+      dv.junction_count++; dv.rows = Math.max(dv.rows, row); dv.cols = Math.max(dv.cols, col);
+      const ck = `r${row}-c${col}`; dv.cells[ck] = (dv.cells[ck]||0) + 1;
+      if(!dv.cell_first_ts[ck] || ts < dv.cell_first_ts[ck]) dv.cell_first_ts[ck] = ts;
+    } else dv.unassigned_count++;
+    const dm = (dateMap[folderDate] ||= { date:folderDate, file_count:0, devices:new Set() });
+    dm.file_count++; dm.devices.add(deviceId);
+  }
+  const devices = Object.keys(devMap).sort().map(k => {
+    const d = devMap[k];
+    const ordered = Object.entries(d.cell_first_ts).sort((a,b) => a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(x => x[0]);
+    const cell_order = {}; ordered.forEach((ck, i) => cell_order[ck] = i + 1);
+    const stages = Object.entries(d.stages).sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0).map(([sk, cnt]) => { const [dt, sc] = sk.split("\0"); return { date:dt, scope:sc, count:cnt }; });
+    return { id:d.id, name:d.name, rows:d.rows, cols:d.cols, dates:[...d.dates].sort(), file_count:d.file_count, junction_count:d.junction_count, unassigned_count:d.unassigned_count, cells:d.cells, cell_order, stages };
+  });
+  const dates = Object.keys(dateMap).sort().reverse().map(fd => ({ date:fd, file_count:dateMap[fd].file_count, devices:[...dateMap[fd].devices].sort() }));
+  D = { ...D, data_dir:rootSeg || "local", generated_at:new Date().toISOString().slice(0,19).replace("T"," "), devices, records, metadata:meta, dates, skipped };
+  for(const k of Object.keys(DM)) delete DM[k];
+  Object.assign(DM, JSON.parse(JSON.stringify(meta)));
+  const locMeta = store.get("dmeta", {}); for(const dv in locMeta) DM[dv] = Object.assign(DM[dv] || {}, locMeta[dv]);
+  LIVE = false; ZOOM = null; rebuildIndexes();
+  route = defaultRoute();
+  history.replaceState(null, "", hashOf(route.kind + ":" + route.id));
+  render();
+  toast(`Loaded ${records.length} file${records.length===1?"":"s"} (${devices.length} device${devices.length===1?"":"s"})`);
+}
+
 /* ---- shell ---- */
 function renderCenter(){
   const c = $("#center"), top = c.scrollTop;
@@ -862,6 +1088,7 @@ document.addEventListener("click", e => {
   const tl = e.target.closest("#tgL"); if(tl){ document.body.classList.toggle("no-left"); if(!narrow.matches) store.set("noL", document.body.classList.contains("no-left")); tl.setAttribute("aria-expanded", String(!document.body.classList.contains("no-left"))); }
   if(e.target.closest("#back")) history.back();
   if(e.target.closest("#tgR, #tgR2")){ document.body.classList.toggle("no-right"); store.set("noR", document.body.classList.contains("no-right")); const tr = $("#tgR"); if(tr) tr.setAttribute("aria-expanded", String(!document.body.classList.contains("no-right"))); }
+  if(e.target.closest("#openDirBtn")) $("#dirPick").click();
   const ib = e.target.closest("#intakeBtn");
   if(ib && !ib.disabled){
     ib.disabled = true;
@@ -874,6 +1101,10 @@ document.addEventListener("click", e => {
       })
       .catch(() => { toast("Intake failed"); ib.disabled = false; });
   }
+});
+$("#dirPick").addEventListener("change", async e => {
+  if(e.target.files?.length) await loadLocalFolder(e.target.files);
+  e.target.value = "";
 });
 if(store.get("noL") || narrow.matches) document.body.classList.add("no-left");
 if(store.get("noR")) document.body.classList.add("no-right");
