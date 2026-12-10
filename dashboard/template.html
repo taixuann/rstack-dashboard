@@ -599,7 +599,7 @@ function plotHTML(items, o = {}){
     label: i.label, x: i.pv.series[x], y: i.pv.series[y], color: NAT[k%NAT.length],
     dash: k>=NAT.length ? "5 3" : "", op: o.hi && i.path!==o.hi ? .16 : 1, w: o.hi && i.path===o.hi ? 2.1 : 1.3
   }));
-  return `<div class="plot">${picker}${natureSVG(ser, {x, y, xl, yl, log:DEVST.log, logx:DEVST.logx, key:zkey, zoom:ZOOM})}<div class="ivread" id="ivread">Hover the plot to read values.</div><div class="ivhint">Scroll to zoom · drag to pan · double-click to reset</div>${ser.length>1?`<div class="legend">${ser.map(r=>`<div><i style="background:${r.color}"></i>${esc(r.label)}</div>`).join("")}</div>`:""}</div>`;
+  return `<div class="plot">${picker}${natureSVG(ser, {x, y, xl, yl, log:DEVST.log, logx:DEVST.logx, key:zkey, zoom:ZOOM})}<div class="ivread" id="ivread">Hover the plot to read values.</div><div class="ivhint">Drag to box-zoom · scroll to zoom · drag to pan (Shift+drag box) · double-click to reset</div>${ser.length>1?`<div class="legend">${ser.map(r=>`<div><i style="background:${r.color}"></i>${esc(r.label)}</div>`).join("")}</div>`:""}</div>`;
 }
 
 /* ---- preview bundle loader (keyed explicitly by rec.bundle_key) ---- */
@@ -684,10 +684,11 @@ function renderRight(){
   $("#right").innerHTML = `<div class="phead"><span class="grow">${esc(title)}</span><button class="ghost" id="tgR2" aria-label="Collapse details" aria-controls="right" title="Collapse details">${ic("right")}</button></div><div class="rbody">${h}</div>`;
 }
 
-/* ---- I-V plot: cursor readout, wheel zoom, drag pan ---- */
+/* ---- I-V plot: cursor readout, wheel zoom, box-zoom, drag pan ---- */
 const ivSvg = () => document.querySelector("svg.ivplot");
 const ivPos = (e, svg) => { const r = svg.getBoundingClientRect(), k = GEO.W / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k]; };
 const inPlot = p => p[0] >= GEO.L && p[0] <= GEO.L+GEO.PW && p[1] >= GEO.T && p[1] <= GEO.T+GEO.PH;
+const clampPlot = p => [Math.max(GEO.L, Math.min(GEO.L+GEO.PW, p[0])), Math.max(GEO.T, Math.min(GEO.T+GEO.PH, p[1]))];
 const readNum = v => !Number.isFinite(v) ? "" : v === 0 ? "0" : (Math.abs(v) >= 1e-2 && Math.abs(v) < 1e4) ? String(+v.toPrecision(4)) : v.toExponential(3);
 const unlog = (on, v) => on ? 10**v : v;
 function ivClear(){ const g = document.getElementById("ivcur"); if(g) g.remove(); const r = $("#ivread"); if(r) r.textContent = "Hover the plot to read values."; }
@@ -715,8 +716,22 @@ function zoomAt(p, f){
   const G = GEO, dx = G.x0 + (p[0]-G.L)/G.PW*(G.x1-G.x0), dy = G.y0 + (G.T+G.PH-p[1])/G.PH*(G.y1-G.y0);
   setZoom(dx-(dx-G.x0)*f, dx+(G.x1-dx)*f, dy-(dy-G.y0)*f, dy+(G.y1-dy)*f);
 }
-let ivDrag = null;
+let ivDrag = null, ivBox = null;
 document.addEventListener("mousemove", e => {
+  if(ivBox){
+    const svg = ivSvg(); if(!svg || !GEO || !(e.buttons & 1)){ ivBox = null; const b = document.getElementById("ivbox"); if(b) b.remove(); return; }
+    ivBox.p1 = clampPlot(ivPos(e, svg));
+    const x = Math.min(ivBox.p0[0], ivBox.p1[0]), y = Math.min(ivBox.p0[1], ivBox.p1[1]);
+    const w = Math.abs(ivBox.p1[0] - ivBox.p0[0]), h = Math.abs(ivBox.p1[1] - ivBox.p0[1]);
+    let box = document.getElementById("ivbox");
+    if(!box){
+      svg.insertAdjacentHTML("beforeend", `<rect id="ivbox" clip-path="url(#ivclip)" pointer-events="none" fill="rgba(0,64,255,0.12)" stroke="#0040FF" stroke-width="1" stroke-dasharray="3 2"/>`);
+      box = document.getElementById("ivbox");
+    }
+    box.setAttribute("x", x.toFixed(1)); box.setAttribute("y", y.toFixed(1));
+    box.setAttribute("width", w.toFixed(1)); box.setAttribute("height", h.toFixed(1));
+    return;
+  }
   if(ivDrag){
     const svg = ivSvg(); if(!svg || !GEO || !(e.buttons & 1)){ ivDrag = null; return; }
     const p = ivPos(e, svg), d = ivDrag;
@@ -726,13 +741,37 @@ document.addEventListener("mousemove", e => {
   }
   const svg = e.target.closest && e.target.closest("svg.ivplot"); if(svg && GEO) ivHover(svg, ivPos(e, svg));
 });
-document.addEventListener("mouseout", e => { if(e.target.closest && e.target.closest("svg.ivplot") && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest("svg.ivplot"))) ivClear(); });
+document.addEventListener("mouseout", e => { if(!ivBox && e.target.closest && e.target.closest("svg.ivplot") && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest("svg.ivplot"))) ivClear(); });
 document.addEventListener("mousedown", e => {
   const svg = e.target.closest && e.target.closest("svg.ivplot"); if(!svg || !GEO || e.button !== 0) return;
-  const p = ivPos(e, svg); if(!inPlot(p) || !ZOOM || ZOOM.key !== GEO.key) return;
-  e.preventDefault(); ivDrag = { p, x0:GEO.x0, x1:GEO.x1, y0:GEO.y0, y1:GEO.y1, moved:false };
+  const p = ivPos(e, svg); if(!inPlot(p)) return;
+  e.preventDefault();
+  if(ZOOM && ZOOM.key === GEO.key && !e.shiftKey){
+    ivDrag = { p, x0:GEO.x0, x1:GEO.x1, y0:GEO.y0, y1:GEO.y1, moved:false };
+  } else {
+    ivBox = { p0: p, p1: p };
+    ivClear();
+  }
 });
-document.addEventListener("mouseup", () => { ivDrag = null; });
+document.addEventListener("mouseup", e => {
+  ivDrag = null;
+  if(!ivBox) return;
+  const b = ivBox; ivBox = null;
+  const el = document.getElementById("ivbox"); if(el) el.remove();
+  if(!GEO) return;
+  const svg = ivSvg(), p1 = svg ? clampPlot(ivPos(e, svg)) : b.p1;
+  const xLo = Math.min(b.p0[0], p1[0]), xHi = Math.max(b.p0[0], p1[0]);
+  const yLo = Math.min(b.p0[1], p1[1]), yHi = Math.max(b.p0[1], p1[1]);
+  if(xHi - xLo >= 6 && yHi - yLo >= 6){
+    const G = GEO;
+    setZoom(
+      G.x0 + (xLo - G.L) / G.PW * (G.x1 - G.x0),
+      G.x0 + (xHi - G.L) / G.PW * (G.x1 - G.x0),
+      G.y0 + (G.T + G.PH - yHi) / G.PH * (G.y1 - G.y0),
+      G.y0 + (G.T + G.PH - yLo) / G.PH * (G.y1 - G.y0)
+    );
+  }
+});
 document.addEventListener("wheel", e => {
   const svg = e.target.closest && e.target.closest("svg.ivplot"); if(!svg || !GEO) return;
   const p = ivPos(e, svg); if(!inPlot(p)) return;
