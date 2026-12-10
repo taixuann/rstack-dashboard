@@ -1,0 +1,19 @@
+# Generated dashboard artifacts
+dashboard/index.html
+dashboard/assets/
+
+# Raw measurement data (keep folder structure, ignore user files)
+data/*.txt
+data/*.lvm
+data/*.tsv
+data/*.dat
+data/*/
+data/.intake.log
+!data/.gitkeep
+
+# Python / OS artifacts
+__pycache__/
+*.pyc
+.DS_Store
+*.tmp
+~*
